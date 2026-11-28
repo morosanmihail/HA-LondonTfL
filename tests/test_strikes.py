@@ -180,3 +180,15 @@ async def test_fetch_fails_cleanly_when_tfl_does_not_answer(monkeypatch):
     monkeypatch.setattr(strikes_module, "request", no_reply)
     with pytest.raises(UpdateFailed):
         await fetch_strikes(None)
+
+
+async def test_fetch_fails_as_a_whole_when_only_one_call_succeeds(monkeypatch):
+    """Live status loads but the 30-day range does not: no half picture (today's strike without the announced ones)."""
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    async def half(url):
+        return json.dumps(NOW) if "/Mode/" in url else None
+
+    monkeypatch.setattr(strikes_module, "request", half)
+    with pytest.raises(UpdateFailed):
+        await fetch_strikes(None, at("2026-11-26T15:30"))

@@ -219,6 +219,31 @@ class LineRoutes:
             stops.intersection(route[here + 1 : there + 1]) for route, here, there in self._legs(station, destination)
         )
 
+    def matches(self, station: str, destination: str, direction: str = "", calling_at: str = "") -> bool:
+        """The one rule for whether a train from station to destination passes a stop's direction and calling-at
+        filters. Live trains, timetabled departures and the config form's check all use it."""
+        if not destination:
+            return False
+        if direction and self.direction_of(station, destination) != direction:
+            return False
+        if calling_at and not self.calls_at(station, calling_at, destination):
+            return False
+        return True
+
+    def reachable(self, station: str) -> set[str]:
+        """Every stop a train from this station can be heading for."""
+        found: set[str] = set()
+        for route in self.routes:
+            positions = self._positions(route, station)
+            if positions:
+                found.update(stop for stop in route[positions[0] + 1 :] if stop != station)
+        return found
+
+    def can_match(self, station: str, direction: str = "", calling_at: str = "") -> bool:
+        """Whether any train from this station could pass these filters: the config form refuses combinations that
+        would never show a train, using exactly the rule the sensor filters by."""
+        return any(self.matches(station, stop, direction, calling_at) for stop in self.reachable(station))
+
     def directions_from(self, station: str) -> list[str]:
         """The directions a train from this station can count as, in a fixed order.
 
@@ -226,12 +251,7 @@ class LineRoutes:
         offered that no train would ever match (a single northbound route through a station whose trains all resolve
         to eastbound or westbound, say).
         """
-        reachable = set()
-        for route in self.routes:
-            positions = self._positions(route, station)
-            if positions:
-                reachable.update(stop for stop in route[positions[0] + 1 :] if stop != station)
-        found = {self.direction_of(station, stop) for stop in reachable}
+        found = {self.direction_of(station, stop) for stop in self.reachable(station)}
         return [d for d in COMPASS_DIRECTIONS if d in found]
 
     def stops_after(self, station: str) -> dict[str, str]:
@@ -258,19 +278,28 @@ class LineRoutes:
 
 
 async def _download_routes(line: str) -> list:
+    """Both directions' route data, or nothing.
+
+    Half of it (outbound loaded, inbound failed) would give a line that only runs one way: every train the other way
+    would be filtered out, and the form would offer one direction. So a partial download counts as a failure, and
+    the last complete copy stays in use until a retry gets both.
+    """
     sequences = []
     for direction in ("outbound", "inbound"):
         url = TFL_ROUTE_SEQUENCE_URL.format(line, direction)
         result = await request(url)
         if not result:
-            continue
+            _LOGGER.warning("No route data from %s", url)
+            return []
         try:
             data = json.loads(result)
         except json.JSONDecodeError:
             _LOGGER.warning("Failed to interpret route JSON from %s: %.200r", url, result)
-            continue
-        if isinstance(data, dict) and data.get("orderedLineRoutes"):
-            sequences.append(data)
+            return []
+        if not (isinstance(data, dict) and data.get("orderedLineRoutes")):
+            _LOGGER.warning("Route data from %s has no routes: %.200r", url, result)
+            return []
+        sequences.append(data)
     return sequences
 
 

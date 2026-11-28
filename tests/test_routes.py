@@ -210,7 +210,7 @@ async def test_failed_route_fetch_is_not_retried_every_minute(monkeypatch):
     monkeypatch.setattr(routes_module, "request", no_reply)
     assert not await get_line_routes("elizabeth")
     assert not await get_line_routes("elizabeth")
-    assert len(calls) == 2  # one attempt (outbound + inbound), then waits before trying again
+    assert len(calls) == 1  # one attempt (stopping once outbound fails), then waits before trying again
     routes_module.clear_route_cache()
 
 

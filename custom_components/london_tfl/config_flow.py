@@ -248,7 +248,8 @@ def _route_values(
     direction = (user_input.get(CONF_DIRECTION) or "").strip()
     via = (user_input.get(CONF_CALLING_AT) or "").strip()
     errors: dict[str, str] = {}
-    if direction and via and routes and routes.direction_of(station, via) != direction:
+    # The sensor's own rule: refuse only a combination that no train from here could ever pass.
+    if direction and via and routes and not routes.can_match(station, direction, via):
         errors[CONF_CALLING_AT] = "calling_at_wrong_direction"
     if via:
         name = routes.station_name(via) if routes else None

@@ -387,18 +387,16 @@ class TfLData:
 
         Without route data nothing passes: showing trains in both directions is what the filter is there to stop.
         """
+        destination = item.get("destinationNaptanId") if isinstance(item, dict) else None
+        return self._keeps_destination(destination)
+
+    def _keeps_destination(self, destination: Optional[str]) -> bool:
+        """The route filters for one departure, live or timetabled, by where it is heading."""
         if not self.has_route_filter():
             return True
         if not self._routes:
             return False
-        destination = item.get("destinationNaptanId") if isinstance(item, dict) else None
-        if not destination:
-            return False
-        if self.direction and self._routes.direction_of(self.station, destination) != self.direction:
-            return False
-        if self.calling_at and not self._routes.calls_at(self.station, self.calling_at, destination):
-            return False
-        return True
+        return self._routes.matches(self.station, destination or "", self.direction, self.calling_at)
 
     def filter_by_route(self) -> None:
         if self.has_route_filter():
@@ -562,6 +560,9 @@ class TfLData:
             for departure in self._parse_timetable(timetable_json, today):
                 ts = departure["dt"].timestamp()
                 if not window_start <= ts <= window_end:
+                    continue
+                # Same direction / calling-at rule as live trains, by the journey's last stop.
+                if not self._keeps_destination(departure.get("destination_id")):
                     continue
                 # Several timetables can describe the same trains; list each train once.
                 key = (int(ts // 60), departure["line"], _norm_dest(departure["destination"]))
