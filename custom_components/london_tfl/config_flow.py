@@ -816,11 +816,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                         display_name="",
                     ),
                 )
-            route_data, route_errors = _route_values(user_input, routes, stop[CONF_STATION], stop)
-            errors.update(route_errors)
-            if not routes and stop.get(CONF_METHOD) in ROUTE_FILTER_METHODS:
-                # No route data to offer the fields from right now: keep what is configured rather than wipe it.
-                route_data = {k: stop.get(k, "") for k in (CONF_DIRECTION, CONF_CALLING_AT, CONF_CALLING_AT_NAME)}
+            # A filter whose field the form did not show (no route data right now, or the station is on none of
+            # the routes) cannot have been changed: keep what is configured rather than wipe it, which would also
+            # change the sensor's entity ID.
+            shown = {key.schema for key in _route_fields(routes, stop[CONF_STATION], stop)}
+            submitted = dict(user_input)
+            for key in (CONF_DIRECTION, CONF_CALLING_AT):
+                if key not in shown:
+                    submitted[key] = stop.get(key, "")
+            route_data, route_errors = _route_values(submitted, routes, stop[CONF_STATION], stop)
+            if shown >= {CONF_DIRECTION, CONF_CALLING_AT}:
+                # Only a combination the user could pick and fix in this form is refused.
+                errors.update(route_errors)
 
         if user_input is not None and not errors:
             self._stops[self._editing_index] = {

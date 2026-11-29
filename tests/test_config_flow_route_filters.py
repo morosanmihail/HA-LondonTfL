@@ -201,3 +201,67 @@ async def test_stop_saved_with_main_line_liverpool_street_is_shown_as_the_statio
     field = next(k for k in result["data_schema"].schema if k == CONF_CALLING_AT)
     assert field.description["suggested_value"] == "HUBLST"
     assert "910GLIVST" not in _options(result, CONF_CALLING_AT)
+
+
+def _entry_with_filtered_stop(hass, station: str) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_STOPS: [
+                {
+                    "method": "elizabeth-line",
+                    "line": "elizabeth",
+                    "station": station,
+                    "max": 3,
+                    CONF_PLATFORM: "",
+                    CONF_DIRECTION: "Eastbound",
+                    CONF_CALLING_AT: STFD,
+                    CONF_CALLING_AT_NAME: "Stratford",
+                    "shortenStationNames": False,
+                    "station_display_name": "Somewhere",
+                }
+            ]
+        },
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def _edit_max(hass, entry: MockConfigEntry, max_items: int = 5):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_stop"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"stop_index": "0"})
+    assert result["step_id"] == "edit_station"
+    assert CONF_DIRECTION not in result["data_schema"].schema
+    assert CONF_CALLING_AT not in result["data_schema"].schema
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {"max": max_items, "shortenStationNames": False}
+    )
+
+
+async def test_edit_keeps_filters_when_the_station_is_on_no_route(hass) -> None:
+    """Route data loads, but the stop is on none of its routes: the fields are not shown, so saving other changes
+    must not wipe the filters (which would also change the sensor's entity ID)."""
+    entry = _entry_with_filtered_stop(hass, "910GNOTONLINE")
+    result = await _edit_max(hass, entry)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (stop,) = result["data"][CONF_STOPS]
+    assert stop["max"] == 5
+    assert (stop[CONF_DIRECTION], stop[CONF_CALLING_AT]) == ("Eastbound", STFD)
+    assert stop[CONF_CALLING_AT_NAME]
+
+
+async def test_edit_keeps_filters_without_route_data(hass, monkeypatch) -> None:
+    async def no_reply(url: str):
+        return None
+
+    monkeypatch.setattr(routes_module, "request", no_reply)
+    entry = _entry_with_filtered_stop(hass, LIVST)
+    result = await _edit_max(hass, entry)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (stop,) = result["data"][CONF_STOPS]
+    assert (stop[CONF_DIRECTION], stop[CONF_CALLING_AT], stop[CONF_CALLING_AT_NAME]) == (
+        "Eastbound",
+        STFD,
+        "Stratford",
+    )
