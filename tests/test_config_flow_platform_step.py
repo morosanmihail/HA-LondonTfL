@@ -34,6 +34,9 @@ def _fake_network(monkeypatch):
 
     monkeypatch.setattr("custom_components.london_tfl.config_flow.request", fake_request)
     monkeypatch.setattr("custom_components.london_tfl.tfl_data.request", no_timetable)
+    # Tube stops are offered direction / calling-at filters from the line's route data: none here, so the form is
+    # just the platform choice these tests are about.
+    monkeypatch.setattr("custom_components.london_tfl.routes.request", no_timetable)
     monkeypatch.setattr(TfLData, "fetch", fake_fetch)
 
 
