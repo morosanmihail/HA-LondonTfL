@@ -696,3 +696,32 @@ class TestPlatformNames:
             {"platformName": "Platform 2"},
         ]
         assert tfl.platform_names(items) == ["2", "10", "Southbound - 1"]
+
+
+def _dlr_item(platform: str, minutes: int = 5) -> dict:
+    return {
+        "platformName": platform,
+        "expectedArrival": (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat(),
+        "destinationNaptanId": "940GZZDLBNK",
+        "lineId": "dlr",
+        "direction": "inbound",
+    }
+
+
+@pytest.mark.parametrize("saved_filter", ["Platform 3", "3"])
+def test_platform_filter_saved_with_prefix_still_matches(saved_filter) -> None:
+    """Issue #80: filters saved before 0.10.3 kept TfL's "Platform " prefix, which platform names no longer have."""
+    data = TfLData(method="dlr", line="dlr", station="940GZZDLCGT")
+    data.populate([_dlr_item("Platform 3"), _dlr_item("Platform 4")], saved_filter)
+    assert [item["platformName"] for item in data._raw_result] == ["Platform 3"]
+
+
+def test_old_style_tube_filter_matches_and_learns_its_direction() -> None:
+    """ "Westbound - Platform 2" (pre-0.10.3) is the same platform as "Westbound - 2", including for the direction the
+    timetable filter learns from live trains."""
+    data = TfLData(method="tube", line="district", station="940GZZLUACT")
+    item = {**_dlr_item("Westbound - Platform 2"), "lineId": "district"}
+    other = {**_dlr_item("Eastbound - Platform 3"), "lineId": "district", "direction": "outbound"}
+    data.populate([item, other], "Westbound - Platform 2")
+    assert [i["platformName"] for i in data._raw_result] == ["Westbound - Platform 2"]
+    assert data._learned_directions("district") == {"inbound"}

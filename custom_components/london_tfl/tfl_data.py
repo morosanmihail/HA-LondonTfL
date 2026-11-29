@@ -30,6 +30,15 @@ from custom_components.london_tfl.network import (
 from custom_components.london_tfl.routes import LineRoutes, get_line_routes
 
 
+def normalise_platform(name: Optional[str]) -> str:
+    """A platform name in the form filters match on: TfL's name with any "Platform " removed ("Westbound - 2", "3").
+
+    Filters saved before 0.10.3 kept the prefix ("Platform 3"). They stay as saved, since the filter is part of the
+    sensor's unique ID, and are normalised here instead, so they match again.
+    """
+    return (name or "").replace("Platform ", "")
+
+
 def get_destination(entry, use_destination_name=False):
     if use_destination_name and "destinationName" in entry:
         return entry["destinationName"]
@@ -743,9 +752,9 @@ class TfLData:
                 (item.get("stationName") for item in json_data if isinstance(item, dict) and item.get("stationName")),
                 "",
             )
-        self._filter_platform = filter_platform or ""
+        self._filter_platform = normalise_platform(filter_platform)
         self._learn_platform_directions(json_data)
-        self.filter_by_platform(filter_platform)
+        self.filter_by_platform(self._filter_platform)
         self.filter_by_route()
         self._last_update = datetime.now()
 
@@ -776,6 +785,7 @@ class TfLData:
         return True
 
     def filter_by_platform(self, filter_platform):
+        filter_platform = normalise_platform(filter_platform)
         if filter_platform != "":
             self._raw_result = [
                 item
@@ -860,8 +870,7 @@ class TfLData:
     def _get_platform_name(self, item) -> str:
         method = self._method_property(TFL_TRANSPORT_TYPES)
         platform = item.get(TFL_TRANSPORT_TYPES[method]["platform_name"], "")
-        platform = platform.replace("Platform ", "")
-        return platform
+        return normalise_platform(platform)
 
     def url(self, *, station: str, test: str = "") -> str:
         method = self._method_property(TFL_TRANSPORT_TYPES)
